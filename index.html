@@ -5,219 +5,249 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Moto na Mão</title>
 <style>
-  * { margin:0; padding:0; box-sizing:border-box; }
-  html,body { width:100%; height:100%; overflow:hidden; background:#cfe8f3; font-family:'Segoe UI',sans-serif; touch-action:none; }
-  canvas#game { position:fixed; inset:0; width:100%; height:100%; display:block; }
-  #cam { position:fixed; left:0; bottom:0; width:2px; height:2px; opacity:0; pointer-events:none; }
-  .hud { position:fixed; top:10px; left:12px; right:12px; display:flex; justify-content:space-between; align-items:center; pointer-events:none; color:#2f4858; font-weight:600; font-size:16px; }
-  .pill { background:rgba(255,255,255,.75); padding:6px 14px; border-radius:30px; }
-  #hand { font-size:22px; }
-  .overlay { position:fixed; inset:0; background:#cfe8f3; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; text-align:center; padding:20px; color:#2f4858; z-index:5; }
-  .overlay h1 { font-size:28px; }
-  .overlay p { max-width:520px; line-height:1.5; font-size:15px; }
-  button { background:#f5a65b; border:none; border-radius:40px; padding:12px 28px; font-size:17px; font-weight:700; color:#fff; cursor:pointer; }
-  #rotate { display:none; z-index:9; }
-  @media (orientation:portrait) { #rotate { display:flex; } }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100%;height:100%;overflow:hidden;background:#cfe8f3;font-family:'Segoe UI',sans-serif;touch-action:none;user-select:none}
+  #game{position:fixed;inset:0;width:100%;height:100%;display:block}
+  #cam{position:fixed;left:0;bottom:0;width:160px;height:120px;opacity:.01;pointer-events:none;z-index:-1}
+  #prev{position:fixed;right:10px;bottom:10px;width:200px;height:150px;border-radius:12px;border:2px solid #fff;display:none;z-index:3}
+  .hud{position:fixed;top:10px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;color:#2f4858;font-weight:600;font-size:16px;z-index:3;pointer-events:none}
+  .pill{background:rgba(255,255,255,.8);padding:6px 14px;border-radius:30px}
+  .hud button{pointer-events:auto;background:rgba(255,255,255,.8);color:#2f4858;padding:6px 12px;font-size:16px}
+  #status{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:3;background:rgba(255,255,255,.85);color:#2f4858;padding:7px 18px;border-radius:30px;font-size:15px;font-weight:600;pointer-events:none;white-space:nowrap}
+  .overlay{position:fixed;inset:0;background:#cfe8f3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:20px;color:#2f4858;z-index:5}
+  .overlay h1{font-size:28px}.overlay p{max-width:560px;line-height:1.55;font-size:15px}
+  button{background:#f5a65b;border:none;border-radius:40px;padding:12px 28px;font-size:17px;font-weight:700;color:#fff;cursor:pointer}
+  button:disabled{opacity:.6}
+  #rotate{display:none;z-index:9}
 </style>
 </head>
 <body>
 <canvas id="game"></canvas>
 <video id="cam" autoplay playsinline muted></video>
+<canvas id="prev" width="200" height="150"></canvas>
 
 <div class="hud">
   <span class="pill">📏 <span id="dist">0</span> m</span>
   <span class="pill">⭐ <span id="stars">0</span></span>
-  <span class="pill" id="hand">🖐️</span>
+  <span style="display:flex;gap:8px;align-items:center"><span class="pill" id="hand" style="font-size:20px">👀</span><button id="eye" title="Ver câmera (V)">👁️</button></span>
 </div>
+<div id="status"></div>
 
 <div class="overlay" id="start">
   <h1>🏍️ Moto na Mão</h1>
-  <p>🖐️ <b>Mão aberta</b> = acelera &nbsp;|&nbsp; ✊ <b>Mão fechada</b> = freia<br>
-  O equilíbrio da moto é automático — você só controla a velocidade.<br>
-  Deixe o celular na horizontal e a mão à frente da câmera frontal.<br>
-  Não tem fim de jogo: é só andar e coletar estrelas.</p>
+  <p>🖐️ <b>Mão aberta</b> acelera &nbsp;·&nbsp; ✊ <b>Mão fechada</b> freia<br>
+  O equilíbrio é automático — você só controla a velocidade.<br>
+  Sem fim de jogo: ande e colete estrelas.<br>
+  <small>No PC também dá para usar ↑ / ↓ (ou Espaço). No celular, deixe na horizontal.</small></p>
   <button id="go">Começar</button>
   <p id="msg" style="font-size:13px"></p>
 </div>
-<div class="overlay" id="rotate"><h1>📱↻</h1><p>Gire o celular para a horizontal</p></div>
+<div class="overlay" id="rotate"><h1 style="font-size:60px">📱↻</h1><p>Gire o celular para a <b>horizontal</b> para jogar</p></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/hands.js" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3/camera_utils.js" crossorigin="anonymous"></script>
 <script>
-const cv = document.getElementById('game'), ctx = cv.getContext('2d');
 const $ = id => document.getElementById(id);
-let W, H, S;
-function resize(){ const d = Math.min(devicePixelRatio||1, 2); W = innerWidth; H = innerHeight;
-  cv.width = W*d; cv.height = H*d; ctx.setTransform(d,0,0,d,0,0); S = H/450; }
-addEventListener('resize', resize); resize();
+const cv = $('game'), ctx = cv.getContext('2d'), video = $('cam'), prev = $('prev'), pctx = prev.getContext('2d');
+const IS_MOBILE = matchMedia('(pointer:coarse)').matches;
+let W, H, S, running = false;
 
-// ---------- CONTROLE POR MÃO ----------
-let throttle = 0, brake = 0;       // alvos 0..1
-let handState = 'none';            // open | closed | none
-let manual = null;                 // fallback toque/mouse
+function resize(){
+  const d = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  cv.width = W*d; cv.height = H*d; ctx.setTransform(d,0,0,d,0,0);
+  S = Math.max(.6, Math.min(2.2, H/450));
+  $('rotate').style.display = (IS_MOBILE && H > W) ? 'flex' : 'none';
+}
+addEventListener('resize', resize);
+addEventListener('orientationchange', () => setTimeout(resize, 250));
+resize();
+const blocked = () => IS_MOBILE && H > W;
 
+// ---------- ENTRADA ----------
+const keys = {up:false, down:false}; let pdown = false, camOK = false;
+const UP = ['ArrowUp','ArrowRight','Space','KeyW','KeyD'], DOWN = ['ArrowDown','ArrowLeft','KeyS','KeyA'];
+addEventListener('keydown', e => { if (UP.includes(e.code)) {keys.up = true; e.preventDefault();} if (DOWN.includes(e.code)) {keys.down = true; e.preventDefault();} if (e.code === 'KeyV') togglePrev(); });
+addEventListener('keyup',   e => { if (UP.includes(e.code)) keys.up = false; if (DOWN.includes(e.code)) keys.down = false; });
+cv.addEventListener('pointerdown', () => pdown = true);
+addEventListener('pointerup', () => pdown = false);
+addEventListener('pointercancel', () => pdown = false);
+
+// ---------- MÃO (MediaPipe) ----------
+let handState = 'none', ratio = 0, lastSeen = 0, lastResult = 0, showPrev = false;
+function togglePrev(){ showPrev = !showPrev; prev.style.display = showPrev ? 'block' : 'none'; }
+$('eye').addEventListener('click', togglePrev);
+
+// razão (ponta do dedo → pulso) / (base do dedo → pulso): ~1.8+ aberta, ~1.0 fechada
 function openness(lm){
-  const d = (a,b)=>Math.hypot(a.x-b.x, a.y-b.y);
-  const w = lm[0]; let r = 0;
-  [[8,6],[12,10],[16,14],[20,18]].forEach(([t,p]) => r += d(lm[t],w)/d(lm[p],w));
+  const d = (a,b) => Math.hypot(a.x-b.x, a.y-b.y), w = lm[0]; let r = 0;
+  [[8,5],[12,9],[16,13],[20,17]].forEach(([t,m]) => r += d(lm[t],w) / Math.max(d(lm[m],w), 1e-4));
   return r/4;
 }
 function onHands(res){
-  if (res.multiHandLandmarks && res.multiHandLandmarks.length){
-    const r = openness(res.multiHandLandmarks[0]);
-    if (r > 1.25) handState = 'open';
-    else if (r < 1.05) handState = 'closed';
-    else if (handState === 'none') handState = 'closed';
-  } else handState = 'none';
+  const now = performance.now(); lastResult = now;
+  const lm = res.multiHandLandmarks && res.multiHandLandmarks[0];
+  if (lm){
+    lastSeen = now; ratio = openness(lm);
+    if (ratio > 1.55) handState = 'open';
+    else if (ratio < 1.3) handState = 'closed';
+    else if (handState === 'none') handState = ratio > 1.42 ? 'open' : 'closed';
+  } else if (now - lastSeen > 350){ handState = 'none'; ratio = 0; }
+  if (showPrev){
+    pctx.save(); pctx.scale(-1,1); pctx.drawImage(video, -prev.width, 0, prev.width, prev.height); pctx.restore();
+    if (lm){ pctx.fillStyle = handState === 'open' ? '#7ddc7d' : '#ff7b7b';
+      for (const p of lm){ pctx.beginPath(); pctx.arc((1-p.x)*prev.width, p.y*prev.height, 3, 0, 7); pctx.fill(); } }
+    pctx.fillStyle = '#fff'; pctx.font = '12px sans-serif'; pctx.fillText('abertura: ' + ratio.toFixed(2), 8, 16);
+  }
 }
-function startCamera(){
+const withTimeout = (p, ms, msg) => Promise.race([p, new Promise((_,rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+async function startCamera(){
+  if (typeof Hands === 'undefined' || typeof Camera === 'undefined') throw new Error('bibliotecas não carregaram (sem internet?)');
+  $('msg').textContent = 'Carregando modelo da mão…';
   const hands = new Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/${f}` });
-  hands.setOptions({ maxNumHands:1, modelComplexity:0, minDetectionConfidence:0.6, minTrackingConfidence:0.5 });
+  hands.setOptions({ maxNumHands:1, modelComplexity:0, minDetectionConfidence:.6, minTrackingConfidence:.5 });
   hands.onResults(onHands);
-  const cam = new Camera($('cam'), { onFrame: async()=>{ await hands.send({image:$('cam')}); }, width:480, height:360, facingMode:'user' });
-  return cam.start();
+  await withTimeout(hands.initialize(), 30000, 'modelo demorou demais');
+  $('msg').textContent = 'Permita o acesso à câmera…';
+  const cam = new Camera(video, { onFrame: async () => { await hands.send({image: video}); }, width:640, height:480, facingMode:'user' });
+  await withTimeout(cam.start(), 30000, 'câmera não respondeu');
 }
-
-// toque/mouse para testar: segurar = acelera, soltar = freia
-addEventListener('pointerdown', e => { if ($('start').style.display!=='none') return; manual = 'open'; });
-addEventListener('pointerup', () => { if (manual) manual = 'closed'; });
 
 // ---------- TERRENO ----------
 function hill(x){
   const k = Math.min(1, Math.max(0, (x-300)/1200)), g = k*k*(3-2*k);
-  const grow = 1 + Math.min(x/20000, 0.8);
-  return g * grow * (55*Math.sin(x/260) + 32*Math.sin(x/97+1) + 14*Math.sin(x/41));
+  const grow = 1 + Math.min(x/30000, .4);
+  return g * grow * (50*Math.sin(x/300) + 26*Math.sin(x/110+1) + 8*Math.sin(x/45));
 }
-function slope(x){ return (hill(x+1)-hill(x-1))/2; }
+const slope = x => (hill(x+1) - hill(x-1)) / 2;
 
-// ---------- ESTADO ----------
-const L = 46;                       // distância entre eixos
-let x = 100, v = 0;                 // posição e velocidade ao longo do terreno
-let phi = 0, omega = 0;             // empinada (rad) e velocidade angular
-let rider = 0;                      // inclinação do piloto (auto)
-let thr = 0, brk = 0;               // suavizados
-let starsGot = 0; const got = new Set();
-let wheelRot = 0;
+// ---------- ESTADO / FÍSICA ----------
+const L = 46, WR = 12;
+let x = 100, v = 0, phi = 0, omega = 0, rider = 0, thr = 0, brk = 0, wheelRot = 0, starsGot = 0;
+const got = new Set();
 
+function cmd(){
+  if (keys.up) return 'open'; if (keys.down) return 'closed';
+  if (handState !== 'none') return handState;
+  if (!camOK && pdown) return 'open';
+  return 'none';
+}
 function step(dt){
-  const state = manual || handState;
-  const tT = state === 'open' ? 1 : 0, tB = state === 'closed' ? 1 : 0;
-  thr += (tT-thr)*Math.min(1, dt*6); brk += (tB-brk)*Math.min(1, dt*6);
+  const c = cmd();
+  thr += ((c==='open'?1:0) - thr) * Math.min(1, dt*6);
+  brk += ((c==='closed'?1:0) - brk) * Math.min(1, dt*6);
 
-  const sl = slope(x), sin = sl/Math.sqrt(1+sl*sl);
-  let a = thr*330 - 520*sin - 0.25*v;
-  if (brk > .1 && v > 0) a -= brk*650; else if (brk > .1) a += Math.min(-v/dt, 650);
+  const sl = slope(x), sn = sl / Math.sqrt(1 + sl*sl);
+  let a = thr*380 - 520*sn - .25*v;
+  if (brk > .1) a += (v > 0 ? -650*brk : Math.min(-v/dt, 650));
   v += a*dt;
-  if (thr < .1 && brk < .1) v *= (1 - 0.15*dt);       // rola solto
+  if (thr < .1 && brk < .1) v *= (1 - .15*dt);
   v = Math.max(-60, Math.min(v, 480));
-  x += v*dt; if (x < 40) { x = 40; v = Math.max(v,0); }
-  wheelRot += v*dt/14;
+  x += v*dt; if (x < 40){ x = 40; v = Math.max(v, 0); }
+  wheelRot += v*dt / WR;
 
-  // empinada: aceleração levanta a frente, freada abaixa; controlador PD traz de volta
-  const dist = a*0.0011 * (v>0?1:0);
-  const target = Math.max(-0.12, Math.min(0.32, dist*10 - brk*0.06));
-  omega += (-60*(phi-target) - 11*omega)*dt;
-  phi += omega*dt;
-  phi = Math.max(-0.2, Math.min(0.38, phi));
+  // empinada leve: acelerar levanta a frente, frear abaixa; o controlador PD estabiliza sozinho
+  const target = Math.max(-.03, Math.min(.24, a * .0007));
+  omega += (-60*(phi - target) - 11*omega) * dt;
+  phi += omega*dt; phi = Math.max(-.05, Math.min(.3, phi));
 
-  // piloto se inclina sozinho pra compensar (equilíbrio automático)
-  const rt = -phi*1.4 + (sl/Math.sqrt(1+sl*sl))*0.3;
-  rider += (rt-rider)*Math.min(1, dt*7);
+  // piloto compensa sozinho
+  const rt = -phi*1.4 + sn*.3;
+  rider += (rt - rider) * Math.min(1, dt*7);
 
-  // estrelas
   for (let i = Math.floor(x/260); i <= Math.floor(x/260)+3; i++){
     if (i < 2 || got.has(i)) continue;
-    const sx = i*260 + 130, sy = hill(sx) + 60;
-    if (Math.abs(sx-x) < 40 && Math.abs(sy-(hill(x)+25)) < 55){ got.add(i); starsGot++; }
+    const sx = i*260+130, sy = hill(sx)+60;
+    if (Math.abs(sx-x) < 40 && Math.abs(sy - (hill(x)+25)) < 55){ got.add(i); starsGot++; }
   }
-  $('dist').textContent = Math.floor((x-100)/20);
-  $('stars').textContent = starsGot;
-  $('hand').textContent = manual ? '👆' : (handState==='open'?'🖐️':handState==='closed'?'✊':'👀');
 }
 
 // ---------- DESENHO ----------
-const gy = x0 => H*0.66 - hill(x0)*S;     // y de tela do terreno
-
-function wheel(cx, cy, r){
-  ctx.save(); ctx.translate(cx,cy); ctx.rotate(wheelRot);
-  ctx.fillStyle='#37474f'; ctx.beginPath(); ctx.arc(0,0,r,0,7); ctx.fill();
-  ctx.fillStyle='#cfd8dc'; ctx.beginPath(); ctx.arc(0,0,r*.55,0,7); ctx.fill();
-  ctx.strokeStyle='#37474f'; ctx.lineWidth=2*S; ctx.beginPath(); ctx.moveTo(-r*.5,0); ctx.lineTo(r*.5,0); ctx.moveTo(0,-r*.5); ctx.lineTo(0,r*.5); ctx.stroke();
+const gy = wx => H*.66 - hill(wx)*S;
+function wheel(r){
+  ctx.save(); ctx.rotate(wheelRot);
+  ctx.fillStyle = '#37474f'; ctx.beginPath(); ctx.arc(0,0,r,0,7); ctx.fill();
+  ctx.fillStyle = '#cfd8dc'; ctx.beginPath(); ctx.arc(0,0,r*.55,0,7); ctx.fill();
+  ctx.strokeStyle = '#37474f'; ctx.lineWidth = 2*S; ctx.beginPath();
+  ctx.moveTo(-r*.5,0); ctx.lineTo(r*.5,0); ctx.moveTo(0,-r*.5); ctx.lineTo(0,r*.5); ctx.stroke();
   ctx.restore();
 }
-
 function draw(){
   const g = ctx.createLinearGradient(0,0,0,H); g.addColorStop(0,'#a8d8ea'); g.addColorStop(1,'#fdf2e0');
   ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
-  const camX = x - W*0.3/S;
+  const camX = x - W*.3/S;
 
-  // colinas ao fundo (parallax)
   ctx.fillStyle = '#b9d8c2'; ctx.beginPath(); ctx.moveTo(0,H);
-  for (let px=0; px<=W; px+=12) ctx.lineTo(px, H*0.52 - 40*S*Math.sin((px/S+camX*0.25)/200) - 20*S*Math.sin((px/S+camX*0.25)/77));
+  for (let px = 0; px <= W; px += 12) ctx.lineTo(px, H*.52 - 40*S*Math.sin((px/S + camX*.25)/200) - 20*S*Math.sin((px/S + camX*.25)/77));
   ctx.lineTo(W,H); ctx.fill();
 
-  // chão
   ctx.fillStyle = '#8fbf7f'; ctx.beginPath(); ctx.moveTo(0,H);
-  for (let px=0; px<=W; px+=6) ctx.lineTo(px, gy(camX+px/S));
+  for (let px = 0; px <= W; px += 6) ctx.lineTo(px, gy(camX + px/S));
   ctx.lineTo(W,H); ctx.fill();
   ctx.strokeStyle = '#6ea35f'; ctx.lineWidth = 5*S; ctx.beginPath();
-  for (let px=0; px<=W; px+=6){ const y = gy(camX+px/S); px?ctx.lineTo(px,y):ctx.moveTo(px,y); }
+  for (let px = 0; px <= W; px += 6){ const y = gy(camX + px/S); px ? ctx.lineTo(px,y) : ctx.moveTo(px,y); }
   ctx.stroke();
 
-  // estrelas
-  for (let i = Math.floor(camX/260); i <= Math.floor((camX+W/S)/260)+1; i++){
+  for (let i = Math.floor(camX/260); i <= Math.floor((camX + W/S)/260)+1; i++){
     if (i < 2 || got.has(i)) continue;
     const sx = i*260+130, px = (sx-camX)*S, py = gy(sx) - 60*S;
     ctx.fillStyle = '#f7c948'; ctx.beginPath();
-    for (let k=0;k<10;k++){ const r=(k%2?7:15)*S, an=k*Math.PI/5-Math.PI/2; ctx.lineTo(px+Math.cos(an)*r, py+Math.sin(an)*r); }
+    for (let k = 0; k < 10; k++){ const r = (k%2 ? 7 : 15)*S, an = k*Math.PI/5 - Math.PI/2; ctx.lineTo(px + Math.cos(an)*r, py + Math.sin(an)*r); }
     ctx.fill();
   }
 
-  // moto: roda traseira no chão, frente levanta com phi
-  const rx = x - L/2, ry = hill(rx);
-  const ang = Math.atan2(hill(x+L/2)-ry, L);       // ângulo do terreno
-  const th = ang + phi;                            // ângulo total da moto
-  const r = 12*S;
-  const px = (rx-camX)*S, py = gy(rx) - r;
-  ctx.save(); ctx.translate(px,py); ctx.rotate(-th);
-  const len = L*S;
-  wheel(0,0,r); wheel(len,0,r);
-  // quadro
-  ctx.strokeStyle='#e4572e'; ctx.lineWidth=6*S; ctx.lineCap='round'; ctx.lineJoin='round';
-  ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(len*.4,-14*S); ctx.lineTo(len*.75,-14*S); ctx.lineTo(len,0); ctx.moveTo(len*.75,-14*S); ctx.lineTo(len*.85,-26*S); ctx.stroke();
-  ctx.fillStyle='#e4572e'; ctx.fillRect(len*.3,-22*S,len*.35,10*S);
-  // piloto
-  const sx = len*.42, sy = -24*S;
-  ctx.save(); ctx.translate(sx,sy); ctx.rotate(-rider);
-  ctx.strokeStyle='#355c7d'; ctx.lineWidth=7*S;
-  ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(10*S,-24*S); ctx.stroke();          // tronco
-  ctx.strokeStyle='#355c7d'; ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(14*S,12*S); ctx.stroke(); // perna
-  ctx.strokeStyle='#f2c6a0'; ctx.lineWidth=4*S; ctx.beginPath(); ctx.moveTo(9*S,-20*S); ctx.lineTo(len*.85-sx,-26*S-sy); ctx.stroke(); // braço
-  ctx.fillStyle='#f2c6a0'; ctx.beginPath(); ctx.arc(11*S,-32*S,7*S,0,7); ctx.fill();
-  ctx.fillStyle='#e4572e'; ctx.beginPath(); ctx.arc(11*S,-34*S,8*S,Math.PI,0); ctx.fill(); // capacete
-  ctx.restore();
-  ctx.restore();
+  // moto: roda traseira apoiada no terreno (na normal), frente levanta com phi
+  const rxw = x - L/2, dh = hill(x + L/2) - hill(rxw), ang = Math.atan2(dh, L);
+  const cx = rxw - Math.sin(ang)*WR, cy = hill(rxw) + Math.cos(ang)*WR;
+  const len = Math.hypot(L, dh)*S, r = WR*S;
+  ctx.save(); ctx.translate((cx-camX)*S, H*.66 - cy*S); ctx.rotate(-(ang + phi));
+  ctx.save(); wheel(r); ctx.translate(len,0); wheel(r); ctx.restore();
+  ctx.strokeStyle = '#e4572e'; ctx.lineWidth = 6*S; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(len*.4,-14*S); ctx.lineTo(len*.75,-14*S); ctx.lineTo(len,0);
+  ctx.moveTo(len*.75,-14*S); ctx.lineTo(len*.85,-26*S); ctx.stroke();
+  ctx.fillStyle = '#e4572e'; ctx.fillRect(len*.3,-22*S,len*.35,10*S);
+  ctx.save(); ctx.translate(len*.42,-24*S); ctx.rotate(-rider);
+  ctx.strokeStyle = '#355c7d'; ctx.lineWidth = 7*S;
+  ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(10*S,-24*S); ctx.moveTo(0,0); ctx.lineTo(14*S,12*S); ctx.stroke();
+  ctx.strokeStyle = '#f2c6a0'; ctx.lineWidth = 4*S; ctx.beginPath(); ctx.moveTo(9*S,-20*S); ctx.lineTo(len*.43,-2*S); ctx.stroke();
+  ctx.fillStyle = '#f2c6a0'; ctx.beginPath(); ctx.arc(11*S,-32*S,7*S,0,7); ctx.fill();
+  ctx.fillStyle = '#e4572e'; ctx.beginPath(); ctx.arc(11*S,-34*S,8*S,Math.PI,0); ctx.fill();
+  ctx.restore(); ctx.restore();
 }
 
 // ---------- LOOP ----------
-let last = performance.now(), running = false;
+let last = performance.now(), hudT = 0;
+function hud(){
+  $('dist').textContent = Math.floor((x-100)/20); $('stars').textContent = starsGot;
+  const c = cmd();
+  $('hand').textContent = keys.up || keys.down ? '⌨️' : handState === 'open' ? '🖐️' : handState === 'closed' ? '✊' : '👀';
+  let s;
+  if (!camOK) s = 'Sem câmera — ↑ / toque acelera, ↓ freia';
+  else if (performance.now() - lastResult > 3000) s = '⏳ Aguardando a câmera…';
+  else if (handState === 'none' && c === 'none') s = '👀 Mostre a mão para a câmera';
+  else s = c === 'open' ? '🖐️ Acelerando' : c === 'closed' ? '✊ Freando' : '';
+  $('status').textContent = s; $('status').style.display = s ? 'block' : 'none';
+}
 function loop(t){
-  const dt = Math.min(0.033, (t-last)/1000); last = t;
-  if (running) step(dt);
+  const dt = Math.min(.033, (t - last)/1000); last = t;
+  if (running && !blocked()){ step(dt); if (t - hudT > 150){ hudT = t; hud(); } }
   draw(); requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
 
-$('go').addEventListener('click', async () => {
-  $('go').disabled = true; $('msg').textContent = 'Ativando câmera...';
-  try { document.documentElement.requestFullscreen && await document.documentElement.requestFullscreen(); } catch(e){}
-  try { screen.orientation && screen.orientation.lock && await screen.orientation.lock('landscape'); } catch(e){}
-  try { await startCamera(); $('start').style.display = 'none'; running = true; }
-  catch(e){
-    $('msg').textContent = 'Sem câmera ('+e.message+'). Modo teste: segure o toque/mouse para acelerar, solte para frear.';
-    setTimeout(()=>{ $('start').style.display='none'; running = true; }, 2500);
+function begin(){ $('start').style.display = 'none'; running = true; last = performance.now(); }
+$('go').onclick = async () => {
+  $('go').disabled = true;
+  if (IS_MOBILE){
+    try { await document.documentElement.requestFullscreen(); } catch(e){}
+    try { await screen.orientation.lock('landscape'); } catch(e){}
   }
-});
+  try { await startCamera(); camOK = true; begin(); }
+  catch(e){
+    $('msg').textContent = 'Câmera indisponível: ' + (e.message || e) + '. Dá para jogar com ↑ / ↓ ou tocando na tela.';
+    $('go').textContent = 'Jogar sem câmera'; $('go').disabled = false; $('go').onclick = begin;
+  }
+};
 </script>
 </body>
 </html>
